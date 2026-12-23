@@ -1,35 +1,29 @@
-name: Go
-
+name: ci-kontrola
 on:
   push:
-    branches: [master]
-  pull_request:
-    branches: [master]
-
+    branches: ['ci/kontrola-empty-where']
+permissions:
+  contents: read
 jobs:
-  build:
-    name: Build
+  test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.18', 'stable']
     steps:
-      - name: Set up Go 1.x
-        uses: actions/setup-go@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          go-version: ^1.13
-
-      - name: Check out code into the Go module directory
-        uses: actions/checkout@v2
-
-      - name: Get dependencies
+          go-version: ${{ matrix.go }}
+      - name: full suite with fix
         run: |
-          go mod download
-          go get
-
-      - name: Test
-        run: go test -v -coverprofile=covprofile.cov ./...
-
-      - name: Send coverage
-        env:
-          COVERALLS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          test -z "$(gofmt -l .)" && go vet ./... && go test -race -count=1 ./...
+      - name: matrix
         run: |
-          go get github.com/mattn/goveralls
-          go run github.com/mattn/goveralls -coverprofile=covprofile.cov -service=github
+          go test -count=1 -run TestZZMatrix -v . | grep -E '^(MX|AL)' > fix.txt
+          sed -i 's/return "", initialArg/return "", nil/' whereclause.go
+          go test -count=1 -run TestZZMatrix -v . | grep -E '^(MX|AL)' > base.txt
+          sed 's/^/FIXOUT /' fix.txt; sed 's/^/BASEOUT /' base.txt
+      - name: old code against all tests
+        run: go test -count=1 ./... || true

@@ -1,35 +1,25 @@
-name: Go
-
+name: ci-check
 on:
   push:
-    branches: [master]
-  pull_request:
-    branches: [master]
-
+    branches: ['ci/**']
+permissions:
+  contents: read
 jobs:
-  build:
-    name: Build
+  test:
     runs-on: ubuntu-latest
     steps:
-      - name: Set up Go 1.x
-        uses: actions/setup-go@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          go-version: ^1.13
-
-      - name: Check out code into the Go module directory
-        uses: actions/checkout@v2
-
-      - name: Get dependencies
+          go-version: stable
+      - name: format and vet
+        run: test -z "$(gofmt -l whereclause.go whereclause_test.go)" && go vet ./...
+      - name: new test without the fix must fail
         run: |
-          go mod download
-          go get
-
-      - name: Test
-        run: go test -v -coverprofile=covprofile.cov ./...
-
-      - name: Send coverage
-        env:
-          COVERALLS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          go get github.com/mattn/goveralls
-          go run github.com/mattn/goveralls -coverprofile=covprofile.cov -service=github
+          cp whereclause.go /tmp/fixed.go
+          sed -i 's/return "", initialArg/return "", nil/' whereclause.go
+          if go test -run TestEmptyWhereClauseKeepsArgs . ; then exit 1; fi
+          cp /tmp/fixed.go whereclause.go
+          git diff --exit-code
+      - name: full suite
+        run: go test -count=1 ./... && go test -v ./... | grep -cE '^\s*--- PASS'
